@@ -11,6 +11,7 @@ from database import (
     init_db,
     save_job,
 )
+from catalogue_setup import PLUMBER_MATERIALS, ELECTRICIAN_MATERIALS
 from quote_generation import generate_quote
 from quote_pdf import generate_pdf, pdf_path_for_job
 from settings_page import render_settings_page
@@ -24,12 +25,43 @@ st.set_page_config(
 
 @st.cache_resource
 def _prepare_database():
-    # Creates missing tables and upgrades older databases, once per app start.
+    # Creates missing tables and upgrades older databases.
     init_db()
+
+    connection = connect_db()
+
+    try:
+        catalogues = {
+            "plumber": PLUMBER_MATERIALS,
+            "electrician": ELECTRICIAN_MATERIALS,
+        }
+
+        for trade, materials in catalogues.items():
+            for name, unit in materials:
+                existing = connection.execute(
+                    """
+                    SELECT id FROM items
+                    WHERE trade = ? AND name = ? AND item_type = 'material'
+                    """,
+                    (trade, name),
+                ).fetchone()
+
+                if existing is None:
+                    connection.execute(
+                        """
+                        INSERT INTO items
+                        (trade, name, item_type, unit, unit_price)
+                        VALUES (?, ?, 'material', ?, 0.0)
+                        """,
+                        (trade, name, unit),
+                    )
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
     return True
-
-
-_prepare_database()
 
 
 # Get real information from SQLite
